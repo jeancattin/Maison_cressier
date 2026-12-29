@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Visite 3D</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #26323f; color: #fff; font: 18px/1.6 system-ui, sans-serif; overflow: hidden; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 0 24px; box-sizing: border-box; }
+  progress { width: min(320px, 80vw); }
+  form { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  input, button { font: inherit; padding: 8px 12px; border-radius: 6px; border: 0; }
+  input { width: min(340px, 80vw); box-sizing: border-box; }
+  button { cursor: pointer; background: #9cc3e6; color: #1b2530; }
+  [hidden] { display: none; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<main>
+  <div id="texte" role="status">Ouverture de la visite…</div>
+  <progress id="barre" max="1" value="0" hidden></progress>
+  <form id="acces" hidden>
+    <input id="mot" type="password" autocomplete="current-password" aria-label="Mot de passe" placeholder="Mot de passe" required>
+    <button>Entrer</button>
+  </form>
+</main>
+<script type="module">
+const el = id => document.getElementById(id), texte = el('texte'), barre = el('barre'), acces = el('acces'), mot = el('mot');
+const NAVIGATEUR = 'Ce navigateur ne peut pas ouvrir la visite. Essayez avec Chrome, Edge ou Safari, hors navigation privée.';
+const fin = message => { texte.textContent = message; barre.hidden = acces.hidden = true; };
+const demander = message => { texte.textContent = message; barre.hidden = true; acces.hidden = false; mot.value = ''; mot.focus(); };
+
+function entrer(sw, saisi) {
+  acces.hidden = true; texte.textContent = 'Ouverture de la visite…';
+  const canal = new MessageChannel();
+  canal.port1.onmessage = ({ data }) => {
+    if (data.part) { barre.hidden = false; barre.value = data.part; texte.textContent = `Téléchargement… ${Math.round(data.part * 100)} %`; }
+    if (data.erreur === 'absente') demander('Cette visite est privée.');
+    if (data.erreur === 'cle') demander(saisi ? 'Mot de passe incorrect.' : 'Le mot de passe a changé.');
+    if (data.erreur === 'reseau') fin('Le téléchargement a échoué. Vérifiez la connexion, puis rechargez la page.');
+    if (data.pret) {
+      const f = document.createElement('iframe');
+      f.title = 'Visite 3D'; f.allow = 'fullscreen'; f.src = 'visite/index.html' + location.search;
+      f.onload = () => f.contentWindow.focus();
+      document.body.append(f);
+    }
+  };
+  sw.postMessage({ mot: saisi }, [canal.port2]);
+}
+
+try {
+  if (!navigator.serviceWorker || !globalThis.DecompressionStream) fin(NAVIGATEUR);
+  else {
+    if (matchMedia('(pointer: coarse) and (hover: none)').matches) {
+      texte.textContent = 'La visite se pilote au clavier et à la souris : ouvrez plutôt ce lien sur un ordinateur.';
+      await new Promise(ok => { const b = document.createElement('button'); b.textContent = 'Continuer quand même'; b.onclick = () => { b.remove(); ok(); }; texte.after(b); });
+    }
+    await navigator.serviceWorker.register('sw.js');
+    const sw = (await navigator.serviceWorker.ready).active;
+    while (!navigator.serviceWorker.controller) await new Promise(ok => setTimeout(ok, 50));
+    acces.addEventListener('submit', e => { e.preventDefault(); if (mot.value.trim()) entrer(sw, mot.value); });
+    entrer(sw);
+  }
+} catch (e) { console.error(e); fin(NAVIGATEUR); }
+</script>
+</body>
+</html>
